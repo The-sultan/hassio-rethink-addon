@@ -35,6 +35,13 @@ APP_DIR="/opt/rethink"
 BRIDGE_STORAGE_REL="state"
 BRIDGE_STORAGE_DIR="/data/${BRIDGE_STORAGE_REL}"
 
+# Must stay in sync with `ingress_port` in config.yaml. The Supervisor reads
+# that value from config.yaml alone and proxies the HA panel to it, so if the
+# user moves the management_port option elsewhere the panel points at a closed
+# port. We cannot resolve it dynamically (that needs the Supervisor API), so we
+# detect the mismatch and say so.
+INGRESS_PORT=44401
+
 # Defensive: if the Supervisor wrote no options file, fall back to an empty
 # object so the jq defaults below apply.
 if [[ ! -f "${OPTIONS}" ]]; then
@@ -111,6 +118,16 @@ bashio::log.info "  log:              ${LOG_JSON}"
 bashio::log.info "Ports (host network — bound AND advertised to device):"
 bashio::log.info "  https=${HTTPS_PORT} mqtts=${MQTTS_PORT} mqtt=${MQTT_PORT}"
 bashio::log.info "  thinq1_https=${THINQ1_HTTPS_PORT} thinq1=${THINQ1_PORT} mgmt=${MANAGEMENT_PORT}"
+
+if [[ "${MANAGEMENT_PORT}" != "${INGRESS_PORT}" ]]; then
+    bashio::log.warning "management_port is ${MANAGEMENT_PORT}, but ingress is pinned to ${INGRESS_PORT}."
+    bashio::log.warning "  The Home Assistant panel ('rethink' in the sidebar / OPEN WEB UI) will not"
+    bashio::log.warning "  load. Set management_port back to ${INGRESS_PORT}, or reach the UI directly"
+    bashio::log.warning "  at http://<your-ha-host>:${MANAGEMENT_PORT}/"
+else
+    bashio::log.info "Management UI available via the Home Assistant panel (ingress) and"
+    bashio::log.info "  directly at http://<your-ha-host>:${MANAGEMENT_PORT}/"
+fi
 
 if [[ "${BRIDGE_ENABLED}" == "true" ]]; then
     bashio::log.warning "Bridge mode is on: appliance traffic can be forwarded to LG's real ThinQ cloud."

@@ -1,7 +1,7 @@
 ---
 name: "rethink-cloud — local LG ThinQ server"
 slug: rethink-cloud
-version: "0.2.8"
+version: "0.2.9"
 description: >-
   Local server that emulates the LG ThinQ cloud (anszom/rethink), so your LG
   appliances talk to Home Assistant instead of LG's servers. Built from upstream
@@ -18,6 +18,29 @@ init: false
 # network the port the add-on binds IS the port reachable on the LAN IS the port
 # told to the device — no NAT in between. See the SECURITY note in README.
 host_network: true
+#
+# INGRESS — surfaces rethink's own management web UI as a Home Assistant panel,
+# which is how you run the ThinQ login for bridge mode (see README: Bridge mode).
+# The Supervisor proxies inbound to the add-on; the add-on itself makes no
+# Supervisor API call, so this does not reintroduce one.
+#
+# rethink's UI is prefix-safe already: html/panel.js derives every URL from
+# `new URL(window.location)` and html/monitor.js from `new URL('device',
+# window.location.href)`, so both work unchanged under the ingress path
+# /api/hassio_ingress/<token>/ without needing the X-Ingress-Path header.
+#
+# ingress_port MUST equal the `management_port` option. The Supervisor reads it
+# only from this file, and it cannot be resolved dynamically without the
+# Supervisor API (the documented `ingress_port: 0` trick requires reading the
+# assigned port back over that API). So it is pinned to the management_port
+# default; run.sh warns at startup if the user moves management_port away from
+# it, since ingress would then proxy to a closed port.
+ingress: true
+ingress_port: 44401
+panel_title: rethink
+panel_icon: mdi:washing-machine
+# panel_admin defaults to true — the management UI has no auth of its own, so
+# keep the panel restricted to Home Assistant administrators.
 #
 # NOTE: this add-on deliberately does NOT use the Supervisor API. Earlier
 # versions read options/ports via bashio (which calls the Supervisor API) and

@@ -41,13 +41,52 @@ takes a few minutes while it clones and compiles the project.
 | `mqtt_port` | `1884` | ThinQ2 device MQTT (plain) port. |
 | `thinq1_https_port` | `46030` | ThinQ1 HTTPS API port. |
 | `thinq1_port` | `47878` | ThinQ1 device port. |
-| `management_port` | `44401` | Management / web UI port. |
+| `management_port` | `44401` | Management / web UI port. Also the ingress port — **leave it at `44401`** or the HA panel breaks, see *The management panel*. |
 | `bridge` | `false` | Enable upstream **bridge mode** — forwarding to LG's real ThinQ cloud. Optional; off unless you turn it on. See *Bridge mode*. |
 | `log_level` | all topics | Which log topics to print: `status`, `incoming`, `HTTPS`, `publish`, `MGMT`. Remove entries to make the log quieter. |
 
 > The six `*_port` options are both **bound on the host** and **advertised to
 > the device** — see *How ports work*. Change one if it collides with another
 > service (e.g. set `mqtts_port` away from `8884`).
+
+---
+
+## The management panel (since 0.2.9)
+
+rethink ships its own web UI — device list, live packet monitor, and the ThinQ
+bridge controls. The add-on exposes it through **Home Assistant ingress**, so it
+shows up as a panel inside HA instead of only as a bare port on your LAN:
+
+- **Add-on page → OPEN WEB UI** opens it immediately.
+- To pin it to the sidebar, turn on **Show in sidebar** on the add-on's *Info*
+  tab. It appears as **rethink**.
+
+The panel is **admin-only** (`panel_admin` defaults to true) and is served
+through Home Assistant's own authentication, so you do not have to expose the
+management port to reach it.
+
+> ⚠️ Ingress does **not** close the direct port. Because the add-on runs on the
+> host network, `http://<your-ha-host>:44401/` remains reachable on your LAN
+> **with no authentication of its own** — that was already true before 0.2.9.
+> Ingress adds an authenticated path; it does not remove the unauthenticated
+> one. Upstream rethink has no auth layer and the add-on cannot add one without
+> patching it.
+
+### `management_port` must stay at `44401`
+
+The Supervisor reads the ingress port from the add-on's `config.yaml` and
+nothing else, and it cannot be resolved at runtime without the Supervisor API —
+which this add-on deliberately never calls (see *How ports work*). It is
+therefore pinned to `44401`, the `management_port` default.
+
+If you change `management_port`, the HA panel will fail to load and the add-on
+logs a warning at startup telling you so. The UI is still reachable directly at
+`http://<your-ha-host>:<management_port>/`. Leave `management_port` at `44401`
+unless you have a collision you can't avoid.
+
+> Enabling ingress required no change to rethink itself: its UI already derives
+> every URL — including the WebSocket — from `window.location`, so it works
+> unmodified under the ingress path prefix.
 
 ---
 
@@ -63,17 +102,13 @@ mechanism upstream uses as a reverse-engineering aid.
 
 Turning the option on does **not** by itself send anything to LG. It only
 constructs rethink's bridge subsystem and unlocks the ThinQ controls in the
-management UI. To actually bridge an appliance you must, in the management UI
-(`http://<your-ha-host>:44401` by default):
+management UI. To actually bridge an appliance you have to complete the ThinQ
+login and then enable it per device — see *Doing the ThinQ login* below.
 
-1. **Log in to ThinQ** — an OAuth2 sign-in against LG, after which a refresh
-   token is stored in `/data/state/oauth2.json`.
-2. **Enable the bridge for a specific device.** This is per-appliance, and it
-   *re-registers that appliance with LG* (rethink removes and re-adds it under
-   your account). Per-device state lands in `/data/state/device_<id>.json`.
-
-Neither step is available while `bridge` is `false` — the corresponding
-management endpoints are not registered at all.
+While `bridge` is `false` the management UI shows the bridge status as
+*Unknown*, the login button stays hidden, and the per-device bridge switches
+stay disabled — the corresponding endpoints are not registered on the server at
+all.
 
 > ⚠️ **Privacy / connectivity.** With a device bridged, its telemetry and
 > commands travel to LG's servers as well as to Home Assistant, and the add-on
@@ -86,6 +121,33 @@ There is nothing else to configure: upstream's `config.json` accepts only
 per-device state survive restarts and rebuilds. Turning the option off later
 leaves that directory intact — nothing is deleted, so re-enabling restores your
 previous bridge setup.
+
+### Doing the ThinQ login
+
+Everything below happens in rethink's management UI, which since 0.2.9 is
+available as a panel inside Home Assistant — see *The management panel*.
+
+1. Set `bridge: true` and restart the add-on.
+2. Open the panel. The **Bridge** row now reads *Not configured* and a
+   **login** button appears.
+3. Click **login**, enter your two-letter **country code** (it must match the
+   country your ThinQ account is registered in), and click **continue**. LG's
+   sign-in page opens **in a new browser tab**.
+4. Sign in there. LG finishes by redirecting to a **blank page** — that is
+   expected. Copy the full URL of that blank page out of the address bar.
+5. Paste it back into the **login URL** field in the panel and confirm. The
+   refresh token is written to `/data/state/oauth2.json` and the Bridge status
+   flips to *Ok*.
+6. Each connected appliance now has a **bridge switch** in the device table.
+   Flip it on per device.
+
+> ⚠️ Enabling the switch for a device **re-registers that appliance with LG** —
+> rethink removes it from your ThinQ account and re-adds it pointing at itself.
+> Per-device state is stored in `/data/state/device_<id>.json`.
+
+The login is a two-tab, copy-the-URL flow because LG's OAuth2 redirect goes to
+an address rethink can't be reached at; that is upstream's design, not
+something the add-on adds.
 
 ### Upgrading from 0.2.7 or earlier
 
@@ -245,7 +307,7 @@ ports work*.
 | `mqtt_port` | `1884` | MQTT — ThinQ2 device MQTT (plain) |
 | `thinq1_https_port` | `46030` | ThinQ1 HTTPS API |
 | `thinq1_port` | `47878` | ThinQ1 device port |
-| `management_port` | `44401` | Management / web UI |
+| `management_port` | `44401` | Management / web UI — also the ingress port, keep it at `44401` |
 
 ---
 
