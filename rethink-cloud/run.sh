@@ -29,6 +29,12 @@ CONFIG_PATH="/data/config.json"
 OPTIONS="/data/options.json"
 APP_DIR="/opt/rethink"
 
+# Bridge state lives next to config.json. rethink resolves bridge.storage_path
+# relative to the config file's directory, so the literal "state" written into
+# config.json below becomes this absolute path.
+BRIDGE_STORAGE_REL="state"
+BRIDGE_STORAGE_DIR="/data/${BRIDGE_STORAGE_REL}"
+
 # Defensive: if the Supervisor wrote no options file, fall back to an empty
 # object so the jq defaults below apply.
 if [[ ! -f "${OPTIONS}" ]]; then
@@ -58,15 +64,60 @@ MANAGEMENT_PORT="$(get management_port 44401)"
 # log_level is an array option; read it as raw JSON, defaulting if empty/unset.
 LOG_JSON="$(jq -c '(.log_level // []) | if length == 0 then ["status","incoming","HTTPS"] else . end' "${OPTIONS}")"
 
+# --- Bridge mode ------------------------------------------------------------
+# Upstream has no "enabled" flag: rethink-cloud.ts gates the whole feature on
+#   if (config.bridge) { ... new Bridge(new JSONStorage(config.bridge.storage_path)) }
+# so the ONLY way to turn it off is to omit the `bridge` key from config.json.
+# There is nothing else to configure — no upstream host/port/credentials. The
+# ThinQ login is an OAuth2 flow driven from the management UI and persisted to
+# <storage_path>/oauth2.json, and each appliance is then bridged individually
+# via the UI (state in <storage_path>/device_<id>.json).
+#
+# Note the deliberate `has("bridge")` instead of `.bridge // false`: jq's `//`
+# treats `false` as empty, so the shorter form cannot tell "off" from "unset".
+BRIDGE_OPT="$(jq -r 'if has("bridge") and .bridge != null then (.bridge | tostring) else "unset" end' "${OPTIONS}")"
+
+case "${BRIDGE_OPT}" in
+    true)
+        BRIDGE_ENABLED=true
+        BRIDGE_DESC="enabled (upstream LG ThinQ cloud — log in via the management UI, then enable per device)"
+        ;;
+    false)
+        BRIDGE_ENABLED=false
+        BRIDGE_DESC="disabled"
+        ;;
+    *)
+        # Key absent: either a fresh install (default OFF) or an upgrade from
+        # <= 0.2.7, which always wrote the bridge stanza. Existing bridge users
+        # are identified by a stored ThinQ login and carried over, so upgrading
+        # never silently unbridges a working setup.
+        if [[ -f "${BRIDGE_STORAGE_DIR}/oauth2.json" ]]; then
+            BRIDGE_ENABLED=true
+            BRIDGE_DESC="enabled (carried over from a pre-0.2.8 install — set 'bridge' in Options to make it explicit)"
+        else
+            BRIDGE_ENABLED=false
+            BRIDGE_DESC="disabled (default)"
+        fi
+        ;;
+esac
+
 bashio::log.info "Configuring rethink-cloud (reading /data/options.json directly)"
 bashio::log.info "  hostname:         ${HOSTNAME}"
 bashio::log.info "  mqtt_url:         ${MQTT_URL}"
 bashio::log.info "  discovery_prefix: ${DISCOVERY_PREFIX}"
 bashio::log.info "  rethink_prefix:   ${RETHINK_PREFIX}"
+bashio::log.info "  bridge:           ${BRIDGE_DESC}"
 bashio::log.info "  log:              ${LOG_JSON}"
 bashio::log.info "Ports (host network — bound AND advertised to device):"
 bashio::log.info "  https=${HTTPS_PORT} mqtts=${MQTTS_PORT} mqtt=${MQTT_PORT}"
 bashio::log.info "  thinq1_https=${THINQ1_HTTPS_PORT} thinq1=${THINQ1_PORT} mgmt=${MANAGEMENT_PORT}"
+
+if [[ "${BRIDGE_ENABLED}" == "true" ]]; then
+    bashio::log.warning "Bridge mode is on: appliance traffic can be forwarded to LG's real ThinQ cloud."
+    bashio::log.warning "  Nothing leaves your network until you log in to ThinQ at the management UI"
+    bashio::log.warning "  (port ${MANAGEMENT_PORT}) and enable the bridge for a specific device."
+    bashio::log.warning "  Login and per-device state are stored in ${BRIDGE_STORAGE_DIR}."
+fi
 
 # --- Render config.json -----------------------------------------------------
 # Relative file paths resolve against /data (see note above). Ports are JSON
@@ -85,6 +136,8 @@ jq -n \
   --argjson thinq1_https_port "${THINQ1_HTTPS_PORT}" \
   --argjson thinq1_port "${THINQ1_PORT}" \
   --argjson management_port "${MANAGEMENT_PORT}" \
+  --argjson bridge_enabled "${BRIDGE_ENABLED}" \
+  --arg bridge_storage "${BRIDGE_STORAGE_REL}" \
   '{
     hostname: $hostname,
     homeassistant: {
@@ -102,9 +155,13 @@ jq -n \
     thinq1_https_port: $thinq1_https_port,
     thinq1_port: $thinq1_port,
     management_port: $management_port,
-    bridge: { storage_path: "state" },
     log: $log
-  }' > "${CONFIG_PATH}"
+  }
+  # Presence of the key IS the switch upstream, so when bridge mode is off we
+  # emit no `bridge` key at all — not an empty or null stanza, which would make
+  # `if (config.bridge)` truthy and read storage_path as undefined.
+  + (if $bridge_enabled then { bridge: { storage_path: $bridge_storage } } else {} end)
+  ' > "${CONFIG_PATH}"
 
 bashio::log.info "Wrote ${CONFIG_PATH}, starting rethink-cloud..."
 

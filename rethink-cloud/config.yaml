@@ -1,7 +1,7 @@
 ---
 name: "rethink-cloud — local LG ThinQ server"
 slug: rethink-cloud
-version: "0.2.7"
+version: "0.2.8"
 description: >-
   Local server that emulates the LG ThinQ cloud (anszom/rethink), so your LG
   appliances talk to Home Assistant instead of LG's servers. Built from upstream
@@ -45,6 +45,14 @@ options:
     - HTTPS
     - publish
     - MGMT
+#
+# BRIDGE MODE is deliberately absent from the `options:` defaults above.
+# Upstream gates bridge mode purely on the PRESENCE of the `bridge` key in
+# config.json (rethink-cloud.ts: `if (config.bridge)`), and the add-on defaults
+# it to OFF. Leaving it out of `options:` keeps three states distinguishable in
+# /data/options.json — true, false, and absent — which lets run.sh tell an
+# explicit "off" from an install upgraded from <= 0.2.7 (where the bridge stanza
+# was always written) and carry existing bridge users over. See run.sh.
 schema:
   hostname: str
   mqtt_url: str
@@ -58,5 +66,6 @@ schema:
   thinq1_https_port: int(1,65535)
   thinq1_port: int(1,65535)
   management_port: int(1,65535)
+  bridge: bool?
   log_level:
     - "list(status|incoming|HTTPS|publish|MGMT)"

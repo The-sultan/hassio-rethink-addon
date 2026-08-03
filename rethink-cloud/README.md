@@ -42,11 +42,60 @@ takes a few minutes while it clones and compiles the project.
 | `thinq1_https_port` | `46030` | ThinQ1 HTTPS API port. |
 | `thinq1_port` | `47878` | ThinQ1 device port. |
 | `management_port` | `44401` | Management / web UI port. |
+| `bridge` | `false` | Enable upstream **bridge mode** — forwarding to LG's real ThinQ cloud. Optional; off unless you turn it on. See *Bridge mode*. |
 | `log_level` | all topics | Which log topics to print: `status`, `incoming`, `HTTPS`, `publish`, `MGMT`. Remove entries to make the log quieter. |
 
 > The six `*_port` options are both **bound on the host** and **advertised to
 > the device** — see *How ports work*. Change one if it collides with another
 > service (e.g. set `mqtts_port` away from `8884`).
+
+---
+
+## Bridge mode (`bridge`, since 0.2.8)
+
+Upstream rethink supports an optional **bridge mode**, in which traffic from
+your appliance is *also* forwarded to LG's real ThinQ cloud. That lets you keep
+using the official LG app alongside Home Assistant, and lets appliances rethink
+does not yet translate to MQTT still work through the LG app. It is also the
+mechanism upstream uses as a reverse-engineering aid.
+
+**It is off by default.** Set the `bridge` option to `true` to turn it on.
+
+Turning the option on does **not** by itself send anything to LG. It only
+constructs rethink's bridge subsystem and unlocks the ThinQ controls in the
+management UI. To actually bridge an appliance you must, in the management UI
+(`http://<your-ha-host>:44401` by default):
+
+1. **Log in to ThinQ** — an OAuth2 sign-in against LG, after which a refresh
+   token is stored in `/data/state/oauth2.json`.
+2. **Enable the bridge for a specific device.** This is per-appliance, and it
+   *re-registers that appliance with LG* (rethink removes and re-adds it under
+   your account). Per-device state lands in `/data/state/device_<id>.json`.
+
+Neither step is available while `bridge` is `false` — the corresponding
+management endpoints are not registered at all.
+
+> ⚠️ **Privacy / connectivity.** With a device bridged, its telemetry and
+> commands travel to LG's servers as well as to Home Assistant, and the add-on
+> needs outbound internet access. If de-clouding is the whole point for you,
+> leave `bridge` off. The add-on prints a warning at startup whenever bridge
+> mode is enabled.
+
+There is nothing else to configure: upstream's `config.json` accepts only
+`bridge.storage_path`, which the add-on pins to `/data/state` so the login and
+per-device state survive restarts and rebuilds. Turning the option off later
+leaves that directory intact — nothing is deleted, so re-enabling restores your
+previous bridge setup.
+
+### Upgrading from 0.2.7 or earlier
+
+Versions up to 0.2.7 wrote the bridge stanza into `config.json`
+**unconditionally**, so bridge mode was effectively always on. To avoid
+silently unbridging a working setup, the add-on treats an *unset* `bridge`
+option as "on" **if and only if** a previous ThinQ login exists at
+`/data/state/oauth2.json`, and logs that it did so. If you were using bridge
+mode, set `bridge: true` explicitly to make it permanent; otherwise there is
+nothing to do — everyone else gets the new default of off.
 
 ---
 
@@ -114,7 +163,8 @@ rebuilds:
 
 - `/data/ca.key`, `/data/ca.cert` — the CA / server certificate, generated on
   first run (this is why `openssl` is installed in the image).
-- `/data/state/` — the rethink bridge state (paired devices, credentials).
+- `/data/state/` — the rethink bridge state (ThinQ login, bridged devices).
+  Only created when the `bridge` option is enabled — see *Bridge mode*.
 - `/data/config.json` — regenerated from your options on every start.
 
 If you ever need a clean slate (e.g. to re-pair appliances from scratch), stop
