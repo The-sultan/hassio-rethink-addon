@@ -5,9 +5,29 @@ re-implementation of the LG ThinQ cloud, as a Home Assistant add-on. Your LG
 appliances (washers, dryers, ACs, …) connect to this add-on instead of LG's
 servers, and their state is bridged into Home Assistant over MQTT.
 
-This add-on builds rethink **from upstream source at install time** — the
-upstream project does not publish Docker images. The first install therefore
-takes a few minutes while it clones and compiles the project.
+This add-on builds rethink **from source at install time** — the upstream
+project does not publish Docker images. The first install therefore takes a few
+minutes while it fetches and compiles the project.
+
+### Source and pinning
+
+The add-on builds from the fork
+[**The-sultan/rethink**](https://github.com/The-sultan/rethink) (branch
+`f7-remote-start-config`), which is upstream rethink plus a driver for the LG
+WM12WVC4S6 washer (model `F_V7_Y___W.B__QEUK`). The driver adds a
+**Remote start (saved config)** button that works around a firmware bug: when
+the washer sleeps with Remote Start armed it forgets the selected program and
+wakes up on Cotton.
+
+Every build input is pinned in the `Dockerfile`, so a given add-on version
+always builds the same image:
+
+- `RETHINK_COMMIT` — exact fork commit (full SHA), not the branch head.
+- `FROM` — exact `ghcr.io/home-assistant/base` release, not `latest`.
+- npm dependencies — `npm ci` from the fork's `package-lock.json`.
+
+To update any of them, change the value in the `Dockerfile` and bump `version`
+in `config.yaml`.
 
 > **Not an official anszom project.** This is an independently maintained
 > wrapper by **The-sultan**. All credit for rethink itself goes to

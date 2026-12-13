@@ -28,7 +28,7 @@ cloud emulator — as an installable HA add-on.
 
 | Add-on | Description |
 | --- | --- |
-| [**rethink-cloud — local LG ThinQ server**](./rethink-cloud) | Runs the [anszom/rethink](https://github.com/anszom/rethink) local LG ThinQ cloud emulator so your LG appliances talk to Home Assistant over MQTT instead of LG's cloud. Built from upstream source at install time. |
+| [**rethink-cloud — local LG ThinQ server**](./rethink-cloud) | Runs the [anszom/rethink](https://github.com/anszom/rethink) local LG ThinQ cloud emulator so your LG appliances talk to Home Assistant over MQTT instead of LG's cloud. Built at install time from a pinned commit of the [The-sultan/rethink](https://github.com/The-sultan/rethink) fork. |
 
 See each add-on's own README for prerequisites, configuration, and the
 important **port 443 bootstrap** procedure.
@@ -36,7 +36,9 @@ important **port 443 bootstrap** procedure.
 ## Disclaimer
 
 This repository is **not** an official anszom/rethink project. It is an
-independently maintained wrapper by **The-sultan** that packages upstream
-rethink as a Home Assistant add-on. All credit for rethink itself goes to
+independently maintained wrapper by **The-sultan** that packages rethink as a
+Home Assistant add-on. All credit for rethink itself goes to
 [anszom](https://github.com/anszom/rethink). The add-on is versioned
-independently of upstream and clones upstream source at build time.
+independently of upstream and builds from a pinned commit of the
+[The-sultan/rethink](https://github.com/The-sultan/rethink) fork (upstream plus
+an LG WM12WVC4S6 washer driver).
